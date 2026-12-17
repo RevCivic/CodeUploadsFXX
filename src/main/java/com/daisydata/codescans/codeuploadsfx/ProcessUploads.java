@@ -174,7 +174,7 @@ public class ProcessUploads {
     }
     
     // Checks to make sure the filename doesn't already exist. If it does, it'll change the number at the end
-    // of the file until one doesn't exist prior to adding it to the folder
+    // of the file until one doesn't exist before adding it to the folder
     static String findValidFileName(String folder, String fileName) {
         int numOccurrence = 1;
         String newFullFileName = folder + "/" + fileName;

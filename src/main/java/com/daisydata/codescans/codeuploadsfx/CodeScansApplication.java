@@ -151,7 +151,7 @@ public class CodeScansApplication extends Application {
                 e.printStackTrace();
             }
         }
-        logger.info("Starting Log for user: " + System.getProperty("user.name"));
+        logger.info("Starting Log for user: {}", System.getProperty("user.name"));
         checkForUpdates();
     }
 
@@ -176,7 +176,6 @@ public class CodeScansApplication extends Application {
         boolean updatesAvailable = false;
 
         try {
-
             File file = new File(VERSION_PATH);
 
             if (!file.exists()) {
@@ -222,8 +221,4 @@ public class CodeScansApplication extends Application {
             e.printStackTrace();
         }
     }
-
-
-
-
 }

@@ -19,8 +19,12 @@ import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.IOException;
 import java.net.URL;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.ResultSet;
 import java.util.*;
 
@@ -264,21 +268,38 @@ public class CodeScansController implements Initializable {
         if (subcategory.getValue() == "Select a Subcategory") {
             numberID.setDisable(true);
         }
-
     }
+
     public void numberIDPopulated() {
         numberID.setTextFormatter(new TextFormatter<>(change -> {
+
             String filtered = change.getText().replaceAll("[^\\d_-]", "");
 
+            String newText =
+                    change.getControlText().substring(0, change.getRangeStart())
+                            + filtered
+                            + change.getControlText().substring(change.getRangeEnd());
+
+            if ("Sales Order".equalsIgnoreCase(String.valueOf(category.getValue()))
+                    && newText.length() > 7) {
+                return null;
+            }
+
             if (!filtered.equals(change.getText())) {
-                int caretPos = change.getCaretPosition() - change.getText().length() + filtered.length();
+                int caretPos = change.getCaretPosition()
+                        - change.getText().length()
+                        + filtered.length();
+
                 change.setText(filtered);
                 change.setCaretPosition(Math.max(0, caretPos));
             }
+
             return change;
         }));
+
         submit.disableProperty().bind(numberID.textProperty().isEmpty());
     }
+
     // Tries to convert the active file to a viewable pdf and shows an error on the screen if it cannot.
     public File convertToPDF(String filepath, String ext){
         try {
@@ -319,14 +340,14 @@ public class CodeScansController implements Initializable {
     }
 
     public void moveFile() {
-        if (category.getValue() != "Select a Category" && subcategory.getValue() != "Select a Subcategory" && numberID.getText() != null) {
+        if (!"Select a Category".equals(category.getValue()) && !"Select a Subcategory".equals(subcategory.getValue()) && numberID.getText() != null) {
             String categoryID = "";
             String subCategoryID = "";
             String fileName = "";
             File fileToMove = new File(selectedFilePath);
             System.out.println("categories[3]: " + categories[3]);
             categoryID = categories[3].get(category.getValue()).toString();
-            if (categoryID.equalsIgnoreCase("vendinfo") || categoryID.equalsIgnoreCase("info")) {
+            if ("vendinfo".equalsIgnoreCase(categoryID) || categoryID.equalsIgnoreCase("info")) {
                 categoryID = "vend";
             }
 
@@ -371,9 +392,44 @@ public class CodeScansController implements Initializable {
             } else {
                 directoryPath = incomingFolder;
             }
-            File newFile = new File(directoryPath + "/" + fileName);
+//            File newFile = new File(directoryPath + "/" + fileName);
+//            String newFullFileName = findValidFileName(directoryPath, fileName);
+//
+//            //(new File(newFullFileName));
+//
+
             String newFullFileName = findValidFileName(directoryPath, fileName);
-            fileToMove.renameTo(new File(newFullFileName));
+
+            if (!waitForFileToClose(fileToMove)) {
+                gui.displayMessage(
+                        Alert.AlertType.WARNING,
+                        "File Is Open",
+                        "Unable to move file",
+                        "Please close the PDF in Adobe Acrobat and try again."
+                );
+                return;
+            }
+
+            try {
+                Files.move(fileToMove.toPath(), Path.of(newFullFileName)
+                );
+
+                logger.info("File moved successfully to {}", newFullFileName);
+
+            } catch (IOException e) {
+                logger.error("Unable to move file to {}", newFullFileName, e);
+
+                gui.displayMessage(
+                        Alert.AlertType.ERROR,
+                        "File Move Failed",
+                        "Unable to move file",
+                        "The file could not be moved."
+                );
+
+                return;
+            }
+
+
             if (!category.getValue().equals("Customer Purchase Order")){
                 identifiers = dbConn.findFolderName(categoryID, number, isWorkOrder);
                 logger.info("identifiers: {}, {}", identifiers[0], identifiers[1]);
@@ -454,6 +510,26 @@ public class CodeScansController implements Initializable {
             terminal.setManaged(false);
             terminal.setVisible(false);
         }
+    }
+
+    private boolean waitForFileToClose(File file) {
+        Path path = file.toPath();
+        for (int i = 0; i < 10; i++) {
+            try (FileChannel channel = FileChannel.open( path, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+                try (FileLock lock = channel.tryLock()) {
+                    if (lock != null) {
+                        return true;
+                    }
+                }
+            } catch (IOException | OverlappingFileLockException e) {
+                // File is still open/locked.
+            } try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        } return false;
     }
 }
 
